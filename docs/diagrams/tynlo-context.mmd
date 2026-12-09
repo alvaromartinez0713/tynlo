@@ -1,0 +1,14 @@
+flowchart LR
+    client["Cliente<br/>navegador · curl · servicio"]
+    lb["Balanceador de carga<br/>(planeado)"]
+    tynlo["Servicio tynlo<br/>binario Go sin estado<br/>N instancias"]
+    pg[("PostgreSQL 18<br/>fuente de verdad")]
+    sink["Colector de logs<br/>líneas JSON"]
+    otel["OTel collector<br/>(planeado, ADR-14)"]
+
+    client -->|"Envía HTTPS"| lb
+    lb -->|"Reparte requests"| tynlo
+    tynlo -.->|"Devuelve la respuesta"| lb
+    tynlo -->|"Lee y escribe links"| pg
+    tynlo -->|"Envía registros JSON"| sink
+    tynlo -.->|"Exportará spans"| otel

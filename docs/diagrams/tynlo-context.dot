@@ -1,0 +1,21 @@
+digraph context {
+  rankdir=LR; splines=spline; nodesep=0.6; ranksep=0.9;
+  graph [fontname="DejaVu Sans", bgcolor="white", pad=0.4];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=12,
+        color="#475569", penwidth=1.2, margin="0.2,0.14"];
+  edge [fontname="DejaVu Sans", fontsize=10, color="#475569", arrowsize=0.7];
+
+  client [fillcolor="#fef9c3", label="Cliente\nnavegador · curl · servicio"];
+  lb     [fillcolor="#f9fafb", style="rounded,dashed", label="Balanceador de carga\n(planeado)"];
+  tynlo  [fillcolor="#dbeafe", label="Servicio tynlo\nbinario Go sin estado\nN instancias"];
+  pg     [shape=cylinder, fillcolor="#dcfce7", label="PostgreSQL 18\nfuente de verdad"];
+  sink   [fillcolor="#f3f4f6", label="Colector de logs\nlíneas JSON"];
+  otel   [fillcolor="#f9fafb", style="rounded,dashed", label="OTel collector\n(planeado, ADR-14)"];
+
+  client -> lb      [label="Envía HTTPS"];
+  lb -> tynlo       [label="Reparte requests"];
+  tynlo -> lb       [label="Devuelve la respuesta", style=dashed, constraint=false];
+  tynlo -> pg       [label="Lee y escribe links"];
+  tynlo -> sink     [label="Envía registros JSON"];
+  tynlo -> otel     [label="Exportará spans", style=dashed];
+}

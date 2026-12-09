@@ -1,0 +1,56 @@
+digraph system {
+  rankdir=TB; splines=spline; nodesep=0.45; ranksep=0.55;
+  graph [fontname="DejaVu Sans", bgcolor="white", pad=0.4];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=11,
+        color="#475569", penwidth=1.2, margin="0.18,0.12"];
+  edge [fontname="DejaVu Sans", fontsize=9, color="#475569", arrowsize=0.7];
+
+  subgraph cluster_inst {
+    label="Instancia tynlo (cmd/api) — stateless, reemplazable";
+    style="rounded,dashed"; color="#3b82f6"; fontcolor="#1e40af"; fontsize=12;
+    server  [fillcolor="#dbeafe", label="platform/server\nGin engine · middlewares\nRequestID → AccessLog → Recovery\n/livez · /readyz · drenaje"];
+    handler [fillcolor="#dbeafe", label="links/api\nhandler + dto\nproblem_handler: formatea y\nregistra el error una sola vez"];
+    uc      [fillcolor="#dbeafe", label="domain/usecase\ncreate_link_uc · resolve_link_uc\nlógica de aplicación"];
+    domain  [fillcolor="#dbeafe", label="domain + valueobject\nLink · ShortCode · DestinationURL\ninvariantes del negocio"];
+    data    [fillcolor="#dbeafe", label="links/data\nlink_pg_repository\nSQL con ON CONFLICT + retry"];
+    logging [fillcolor="#e0e7ff", label="platform/logging\nslog JSON\nrequest_id desde el contexto"];
+    problem [fillcolor="#e0e7ff", label="shared/problem\nencoder problem+json\nRFC 9457 + type URI"];
+    pgconf  [fillcolor="#e0e7ff", label="platform/postgres\npool · ping de readiness\nhealth de la base"];
+  }
+
+  subgraph cluster_tool {
+    label="Herramienta de migraciones — nunca en el arranque";
+    style="rounded,dashed"; color="#a16207"; fontcolor="#854d0e"; fontsize=12;
+    cli        [fillcolor="#fef3c7", label="cmd/migrate\nup · down · status\nvalidate · force · version"];
+    migrations [fillcolor="#fef3c7", label="internal/migrations\narchivos .up/.down\nadvisory lock · checksums"];
+  }
+
+  subgraph cluster_infra {
+    label="Infraestructura";
+    style="rounded,dashed"; color="#6b7280"; fontcolor="#374151"; fontsize=12;
+    pg   [shape=cylinder, fillcolor="#dcfce7", label="PostgreSQL 18\nfuente de verdad\nnow() del servidor"];
+    sink [fillcolor="#f3f4f6", label="Colector de logs\nuna línea JSON por registro"];
+    otel [fillcolor="#f9fafb", style="rounded,dashed", label="OTel collector\nspans y métricas\n(planeado, ADR-14)"];
+  }
+
+  client [fillcolor="#fef9c3", label="Cliente\nnavegador · curl · servicio"];
+  lb     [fillcolor="#f9fafb", style="rounded,dashed", label="Balanceador de carga\n(planeado)"];
+
+  client -> lb      [label="Envía HTTPS"];
+  lb -> server      [label="Reparte requests"];
+  server -> handler [label="Despacha la ruta"];
+  server -> pgconf  [label="Pregunta readiness", style=dashed];
+  handler -> uc     [label="Llama Execute(ctx, Input)"];
+  uc -> domain      [label="Construye y valida"];
+  uc -> data        [label="Pide y guarda\nvía LinkRepository"];
+  data -> pg        [label="SELECT / INSERT"];
+  pgconf -> pg      [label="Pool · ping · health"];
+  cli -> migrations [label="Despacha el subcomando"];
+  migrations -> pg  [label="Aplica .up y .down\nbajo advisory lock"];
+  server -> logging [label="access record"];
+  handler -> logging [label="error record"];
+  uc -> logging     [label="eventos de negocio"];
+  handler -> problem [label="Codifica el problem doc"];
+  logging -> sink   [label="JSON a stdout"];
+  otel -> server    [label="Instrumentará spans", style=dashed];
+}

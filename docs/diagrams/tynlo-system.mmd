@@ -1,0 +1,43 @@
+flowchart TB
+    client["Cliente<br/>navegador · curl · servicio"]
+    lb["Balanceador de carga<br/>(planeado)"]
+
+    subgraph inst["Instancia tynlo (cmd/api) — stateless, reemplazable"]
+        server["platform/server<br/>Gin engine · middlewares<br/>RequestID → AccessLog → Recovery<br/>/livez · /readyz · drenaje"]
+        handler["links/api<br/>handler + dto<br/>problem_handler: formatea y registra el error una sola vez"]
+        uc["domain/usecase<br/>create_link_uc · resolve_link_uc<br/>lógica de aplicación"]
+        domain["domain + valueobject<br/>Link · ShortCode · DestinationURL<br/>invariantes del negocio"]
+        data["links/data<br/>link_pg_repository<br/>SQL con ON CONFLICT + retry"]
+        logging["platform/logging<br/>slog JSON<br/>request_id desde el contexto"]
+        problem["shared/problem<br/>encoder problem+json<br/>RFC 9457 + type URI"]
+        pgconf["platform/postgres<br/>pool · ping de readiness<br/>health de la base"]
+    end
+
+    subgraph tool["Herramienta de migraciones — nunca en el arranque"]
+        cli["cmd/migrate<br/>up · down · status<br/>validate · force · version"]
+        migrations["internal/migrations<br/>archivos .up/.down<br/>advisory lock · checksums"]
+    end
+
+    subgraph infra["Infraestructura"]
+        pg[("PostgreSQL 18<br/>fuente de verdad<br/>now() del servidor")]
+        sink["Colector de logs<br/>una línea JSON por registro"]
+        otel["OTel collector<br/>spans y métricas<br/>(planeado, ADR-14)"]
+    end
+
+    client -->|"Envía HTTPS"| lb
+    lb -->|"Reparte requests"| server
+    server -->|"Despacha la ruta"| handler
+    server -.->|"Pregunta readiness"| pgconf
+    handler -->|"Llama Execute(ctx, Input)"| uc
+    uc -->|"Construye y valida"| domain
+    uc -->|"Pide y guarda vía LinkRepository"| data
+    data -->|"SELECT / INSERT"| pg
+    pgconf -->|"Pool · ping · health"| pg
+    cli -->|"Despacha el subcomando"| migrations
+    migrations -->|"Aplica .up y .down bajo advisory lock"| pg
+    server -->|"access record"| logging
+    handler -->|"error record"| logging
+    uc -->|"eventos de negocio"| logging
+    handler -->|"Codifica el problem doc"| problem
+    logging -->|"JSON a stdout"| sink
+    otel -.->|"Instrumentará spans"| server
