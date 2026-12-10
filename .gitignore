@@ -1,0 +1,9 @@
+# Local environment, never committed.
+.env
+
+# Build artifacts.
+bin/
+
+# The usual Go noise.
+*.out
+coverage.*
