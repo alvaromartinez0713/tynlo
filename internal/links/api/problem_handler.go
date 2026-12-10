@@ -8,16 +8,20 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/alvaromartinez0713/tynlo/internal/links/domain"
+	"github.com/alvaromartinez0713/tynlo/internal/links/domain/usecase"
 	"github.com/alvaromartinez0713/tynlo/internal/links/domain/valueobject"
 	"github.com/alvaromartinez0713/tynlo/internal/platform/logging"
 	"github.com/alvaromartinez0713/tynlo/internal/shared/problem"
 )
 
-// urlPointer is the JSON pointer every destination-URL violation carries.
+// The JSON pointers the two validating fields carry.
 //
 // The pointer is transport vocabulary: api derives it from the JSON field name,
 // so the domain never sets it (docs/design.md §4).
-const urlPointer = "/url"
+const (
+	urlPointer    = "/url"
+	expiryPointer = "/expires_in_seconds"
+)
 
 // errorRecordMessage is the message of the one error record a failed request
 // writes. The fields that identify the failure are its attributes, not its
@@ -35,15 +39,18 @@ const (
 )
 
 // problemType is one row of the catalog: the status, the stable code, and the
-// two human members of the document.
+// two human members of the document. A problem that renders a validation
+// failure also carries the pointer of the field it validates, because the
+// errors[] entry of that failure is written against it.
 //
 // title and detail may be reworded; code may not, because it is what a client
 // branches on and what the type URI is built from (docs/design.md §4).
 type problemType struct {
-	status int
-	code   string
-	title  string
-	detail string
+	status  int
+	code    string
+	title   string
+	detail  string
+	pointer string
 }
 
 // The problem types of this context. They are the only text a client reads, so
@@ -57,16 +64,30 @@ var (
 		detail: "no short link exists for this code",
 	}
 	problemInvalidURL = problemType{
-		status: http.StatusUnprocessableEntity,
-		code:   "invalid_url",
-		title:  "Invalid destination URL",
-		detail: "destination must be an absolute http or https URL",
+		status:  http.StatusUnprocessableEntity,
+		code:    "invalid_url",
+		title:   "Invalid destination URL",
+		detail:  "destination must be an absolute http or https URL",
+		pointer: urlPointer,
+	}
+	problemInvalidExpiry = problemType{
+		status:  http.StatusUnprocessableEntity,
+		code:    "invalid_expiry",
+		title:   "Invalid Expiry",
+		detail:  "expires_in_seconds must be between 60 and 315,360,000 seconds",
+		pointer: expiryPointer,
 	}
 	problemInvalidJSON = problemType{
 		status: http.StatusBadRequest,
 		code:   "invalid_json",
 		title:  "Invalid JSON",
 		detail: "request body must be a JSON object matching this endpoint's contract",
+	}
+	problemCodeGenerationExhausted = problemType{
+		status: http.StatusInternalServerError,
+		code:   "code_generation_exhausted",
+		title:  "Code Generation Exhausted",
+		detail: "no unique short code could be allocated; retry the request",
 	}
 	problemInternal = problemType{
 		status: http.StatusInternalServerError,
@@ -116,6 +137,16 @@ var catalog = []catalogEntry{
 	// ends in code_generation_exhausted. An escaping conflict is a wiring
 	// defect, so it answers the generic 500 like any unrecognised failure.
 	{sentinel: domain.ErrCodeConflict, problem: problemInternal},
+
+	// The expiry bounds of the same create use case: one problem, one entry per
+	// end the duration can fall outside of, pointing at the field it names.
+	{sentinel: usecase.ErrTTLTooShort, problem: problemInvalidExpiry, reason: "ttl_too_short", detail: "expires_in_seconds must be at least 60 seconds"},
+	{sentinel: usecase.ErrTTLTooLong, problem: problemInvalidExpiry, reason: "ttl_too_long", detail: "expires_in_seconds must be at most 315,360,000 seconds"},
+
+	// The retry ceiling: five colliding candidates in a row are the service's
+	// own failure, so it answers its own 500 rather than the generic one, and
+	// its detail still names nothing internal.
+	{sentinel: usecase.ErrCodeGenerationExhausted, problem: problemCodeGenerationExhausted},
 
 	// The aggregate's invariants. The API cannot produce them — the TTL has a
 	// floor and the database computes both instants from one now() — so they
@@ -168,7 +199,7 @@ func (p *Problems) recordStartedResponse(c *gin.Context, err error) {
 }
 
 // document builds the problem document of err, in the order err states its
-// sentinels: the first one names the reason, and each destination-URL refusal
+// sentinels: the first one names the reason, and each validation failure
 // becomes one element of errors[].
 func (p *Problems) document(c *gin.Context, err error) problem.Document {
 	matches := matchedEntries(err)
@@ -183,14 +214,15 @@ func (p *Problems) document(c *gin.Context, err error) problem.Document {
 	doc := p.newDocument(c, first.problem)
 	doc.Reason = first.reason
 
-	// Every entry that carries a reason is a destination-URL violation, so it
-	// is also one element of errors[] (§4).
+	// Every entry that carries a reason is a validation failure, so it is also
+	// one element of errors[], at the pointer of the field its problem
+	// validates (§4).
 	for _, match := range matches {
 		if match.reason == "" {
 			continue
 		}
 		doc.Errors = append(doc.Errors, problem.FieldError{
-			Pointer: urlPointer,
+			Pointer: match.problem.pointer,
 			Code:    match.reason,
 			Detail:  match.detail,
 		})
