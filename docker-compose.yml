@@ -1,0 +1,31 @@
+# The local database: one PostgreSQL 18 container and nothing else. The
+# application is not a service, it runs with `make run`.
+#
+# POSTGRES_DB and POSTGRES_USER keep the container's bootstrap database out of
+# the way: the container creates `postgres` and nothing else, so `tynlo` never
+# exists before db/initdb/01_roles.sql runs and the script is the only thing
+# that creates it.
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      # postgres:18 keeps its cluster under /var/lib/postgresql.
+      - tynlo-postgres:/var/lib/postgresql
+      # Read-only: the script creates the roles and nothing inside the
+      # container should be able to rewrite it. The `z` label is what SELinux
+      # needs on Fedora and RHEL hosts to let the container read the mount.
+      - ./db/initdb:/docker-entrypoint-initdb.d:ro,z
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  tynlo-postgres:
