@@ -15,6 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/alvaromartinez0713/tynlo/internal/links/domain"
+	"github.com/alvaromartinez0713/tynlo/internal/links/domain/usecase"
 	"github.com/alvaromartinez0713/tynlo/internal/links/domain/valueobject"
 	"github.com/alvaromartinez0713/tynlo/internal/platform/logging"
 	"github.com/alvaromartinez0713/tynlo/internal/shared/problem"
@@ -142,8 +143,8 @@ func assertProblemDocument(t *testing.T, rec *httptest.ResponseRecorder, doc pro
 }
 
 // TestRenderCatalog walks every row of the catalog and asserts the document it
-// produces: the status, the code, the reason the rule names, the length of
-// errors[] and the media type.
+// produces: the status, the code, the reason the rule names, the pointer and
+// length of errors[] and the media type.
 func TestRenderCatalog(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -152,22 +153,29 @@ func TestRenderCatalog(t *testing.T) {
 		wantCode   string
 		wantReason string
 		wantErrors int
+		// wantPointer is the pointer of that one entry; empty means the
+		// destination-URL pointer, which every reason row but the expiry ones
+		// carries.
+		wantPointer string
 	}{
-		{"invalid short code", valueobject.ErrInvalidShortCode, http.StatusNotFound, "not_found", "", 0},
-		{"link not found", domain.ErrLinkNotFound, http.StatusNotFound, "not_found", "", 0},
-		{"invalid json", problem.ErrInvalidJSON, http.StatusBadRequest, "invalid_json", "", 0},
-		{"whitespace", valueobject.ErrWhitespace, http.StatusUnprocessableEntity, "invalid_url", "whitespace", 1},
-		{"control character", valueobject.ErrControlCharacter, http.StatusUnprocessableEntity, "invalid_url", "control_character", 1},
-		{"missing scheme", valueobject.ErrMissingScheme, http.StatusUnprocessableEntity, "invalid_url", "missing_scheme", 1},
-		{"unsupported scheme", valueobject.ErrUnsupportedScheme, http.StatusUnprocessableEntity, "invalid_url", "unsupported_scheme", 1},
-		{"missing host", valueobject.ErrMissingHost, http.StatusUnprocessableEntity, "invalid_url", "missing_host", 1},
-		{"credentials in url", valueobject.ErrCredentialsInURL, http.StatusUnprocessableEntity, "invalid_url", "credentials_in_url", 1},
-		{"self reference", valueobject.ErrSelfReference, http.StatusUnprocessableEntity, "invalid_url", "self_reference", 1},
-		{"too long", valueobject.ErrTooLong, http.StatusUnprocessableEntity, "invalid_url", "too_long", 1},
-		{"code conflict", domain.ErrCodeConflict, http.StatusInternalServerError, "internal_error", "", 0},
-		{"expiry before creation", domain.ErrExpiryBeforeCreation, http.StatusInternalServerError, "internal_error", "", 0},
-		{"zero created at", domain.ErrZeroCreatedAt, http.StatusInternalServerError, "internal_error", "", 0},
-		{"unknown error", errors.New("pool closed"), http.StatusInternalServerError, "internal_error", "", 0},
+		{"invalid short code", valueobject.ErrInvalidShortCode, http.StatusNotFound, "not_found", "", 0, ""},
+		{"link not found", domain.ErrLinkNotFound, http.StatusNotFound, "not_found", "", 0, ""},
+		{"invalid json", problem.ErrInvalidJSON, http.StatusBadRequest, "invalid_json", "", 0, ""},
+		{"whitespace", valueobject.ErrWhitespace, http.StatusUnprocessableEntity, "invalid_url", "whitespace", 1, ""},
+		{"control character", valueobject.ErrControlCharacter, http.StatusUnprocessableEntity, "invalid_url", "control_character", 1, ""},
+		{"missing scheme", valueobject.ErrMissingScheme, http.StatusUnprocessableEntity, "invalid_url", "missing_scheme", 1, ""},
+		{"unsupported scheme", valueobject.ErrUnsupportedScheme, http.StatusUnprocessableEntity, "invalid_url", "unsupported_scheme", 1, ""},
+		{"missing host", valueobject.ErrMissingHost, http.StatusUnprocessableEntity, "invalid_url", "missing_host", 1, ""},
+		{"credentials in url", valueobject.ErrCredentialsInURL, http.StatusUnprocessableEntity, "invalid_url", "credentials_in_url", 1, ""},
+		{"self reference", valueobject.ErrSelfReference, http.StatusUnprocessableEntity, "invalid_url", "self_reference", 1, ""},
+		{"too long", valueobject.ErrTooLong, http.StatusUnprocessableEntity, "invalid_url", "too_long", 1, ""},
+		{"code conflict", domain.ErrCodeConflict, http.StatusInternalServerError, "internal_error", "", 0, ""},
+		{"ttl too short", usecase.ErrTTLTooShort, http.StatusUnprocessableEntity, "invalid_expiry", "ttl_too_short", 1, "/expires_in_seconds"},
+		{"ttl too long", usecase.ErrTTLTooLong, http.StatusUnprocessableEntity, "invalid_expiry", "ttl_too_long", 1, "/expires_in_seconds"},
+		{"code generation exhausted", usecase.ErrCodeGenerationExhausted, http.StatusInternalServerError, "code_generation_exhausted", "", 0, ""},
+		{"expiry before creation", domain.ErrExpiryBeforeCreation, http.StatusInternalServerError, "internal_error", "", 0, ""},
+		{"zero created at", domain.ErrZeroCreatedAt, http.StatusInternalServerError, "internal_error", "", 0, ""},
+		{"unknown error", errors.New("pool closed"), http.StatusInternalServerError, "internal_error", "", 0, ""},
 	}
 
 	for _, tt := range tests {
@@ -182,9 +190,13 @@ func TestRenderCatalog(t *testing.T) {
 			if len(doc.Errors) != tt.wantErrors {
 				t.Fatalf("len(errors) = %d, want %d", len(doc.Errors), tt.wantErrors)
 			}
+			wantPointer := tt.wantPointer
+			if wantPointer == "" {
+				wantPointer = "/url"
+			}
 			for i, fieldErr := range doc.Errors {
-				if fieldErr.Pointer != "/url" {
-					t.Errorf("errors[%d].pointer = %q, want /url", i, fieldErr.Pointer)
+				if fieldErr.Pointer != wantPointer {
+					t.Errorf("errors[%d].pointer = %q, want %q", i, fieldErr.Pointer, wantPointer)
 				}
 				if fieldErr.Code == "" || fieldErr.Detail == "" {
 					t.Errorf("errors[%d] = %+v, want a code and a detail", i, fieldErr)
