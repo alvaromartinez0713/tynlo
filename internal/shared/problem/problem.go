@@ -14,6 +14,13 @@ var ErrInvalidJSON = errors.New("invalid json")
 
 const typeURIBase = "https://tynlo.link/problems/"
 
+// CodeKey is the gin context key a handler publishes the stable problem code of
+// the response under. The access record of that request carries it, which is
+// what lets healthy and failed traffic be counted by code from one field.
+//
+// It is a plain string key because the key is the contract, not the symbol.
+const CodeKey = "problem_code"
+
 // Document is the RFC 9457 problem document, plus the stable machine-readable
 // code and the optional extensions reason and errors.
 type Document struct {
