@@ -1,3 +1,17 @@
+// Package config owns the startup configuration: the environment variables of
+// the table in docs/design.md §6, their defaults and their validation, read
+// once before anything is bound or connected.
+//
+// Load validates every variable and reports every problem at once, one per
+// line and in a fixed order, so the boot path prints all of them and exits
+// non-zero before serving. DatabaseURL and MigrateDatabaseURL hand each binary
+// only the connection string it may know, so cmd/api never reads the owner
+// credential and cmd/migrate never reads the serving one.
+//
+// It reads no global state: the caller passes a lookup function, so the boot
+// path validates the process environment and a test validates a map without
+// either of them changing. It returns typed values and builds nothing: no HTTP
+// server, no connection pool and no logger is created here.
 package config
 
 import (
@@ -43,13 +57,6 @@ type Config struct {
 	// DatabaseURL is the connection string of the serving role, tynlo_app.
 	DatabaseURL string
 
-	// MigrateDatabaseURL is the connection string of the owner role,
-	// tynlo_owner, the only role that may change the schema. Load requires it
-	// because both binaries share one validation, but only cmd/migrate reads
-	// it: the serving binary connects with DatabaseURL and never with the
-	// owner credential.
-	MigrateDatabaseURL string
-
 	// BaseURL is the absolute base the short links are composed from.
 	BaseURL *url.URL
 
@@ -65,16 +72,21 @@ type Config struct {
 	DrainPeriod time.Duration
 }
 
-// Load reads every variable through lookup, validates it, and returns the
-// configuration together with every problem it found.
+// Load reads every variable the serving binary needs through lookup, validates
+// it, and returns the configuration together with every problem it found.
+//
+// It reads no owner credential: TYNLO_MIGRATE_DATABASE_URL belongs to
+// MigrateDatabaseURL alone, which only cmd/migrate calls, because the serving
+// process must never receive the role that can change the schema
+// (docs/design.md §6, ADR-20).
 //
 // The problems are reported together instead of one per run, one per line, in
 // the order of the table in docs/design.md §6 — TYNLO_DATABASE_URL,
-// TYNLO_MIGRATE_DATABASE_URL, TYNLO_BASE_URL, TYNLO_HTTP_ADDR,
-// TYNLO_LOG_LEVEL, TYNLO_POOL_MAX_CONNS, TYNLO_DRAIN_PERIOD — so the boot path
-// prints all of them at once and the same environment always produces the same
-// message. The error is built from a slice, never from a map, for that reason.
-// An unset variable and one set to an empty value are the same problem.
+// TYNLO_BASE_URL, TYNLO_HTTP_ADDR, TYNLO_LOG_LEVEL, TYNLO_POOL_MAX_CONNS,
+// TYNLO_DRAIN_PERIOD — so the boot path prints all of them at once and the same
+// environment always produces the same message. The error is built from a
+// slice, never from a map, for that reason. An unset variable and one set to an
+// empty value are the same problem.
 //
 // lookup is supplied by the caller, so this package reads no global state: the
 // boot path passes the process environment and a test passes a map.
@@ -86,11 +98,6 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		problems = append(problems, err.Error())
 	} else {
 		cfg.DatabaseURL = value
-	}
-	if value, err := MigrateDatabaseURL(lookup); err != nil {
-		problems = append(problems, err.Error())
-	} else {
-		cfg.MigrateDatabaseURL = value
 	}
 	if value, err := baseURL(lookup); err != nil {
 		problems = append(problems, err.Error())
