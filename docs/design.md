@@ -1141,14 +1141,19 @@ than read.
 
 ## 7. Testing strategy
 
-Two pillars, plus one exception. `tests/` holds exactly two directories and neither
+Two pillars, plus two exceptions. `tests/` holds exactly two directories and neither
 mirrors the source tree: a test file is named after the behaviour it pins
 (`shorten_test.go`, `redirect_test.go`), never after the file it happens to exercise. The
-exception is the domain: `Link`, `ShortCode` and `DestinationURL` each get one test file
-colocated with the type — `Link` in `internal/links/domain/`, the two value objects in
+first exception is the domain: `Link`, `ShortCode` and `DestinationURL` each get one test
+file colocated with the type — `Link` in `internal/links/domain/`, the two value objects in
 `internal/links/domain/valueobject/` — because an invariant HTTP cannot express — a
 `ShortCode` cannot be built invalid from outside its package — needs
-package-level access. That is the only colocated testing in the project.
+package-level access. The second is `internal/platform/config`, with one colocated
+table-driven `config_test.go`, because a config parser that silently mis-parses is the one
+defect no pillar can catch: e2e hands the server process its environment and never reads a
+default back, acceptance opens no environment at all, so a wrong default, a required
+variable the service boots without, or a malformed base URL surfaces as a boot error in an
+environment nobody tested. Nothing else is colocated.
 
 | Pillar | Location | Runs against | What it asserts |
 | --- | --- | --- | --- |
@@ -1317,7 +1322,6 @@ one does not have:
   catch is a route registered outside `internal/app/routes.go`, and that is visible in one
   file. `healthz` is seven base62 characters, so it is a code the generator could
   otherwise produce.
-- `internal/platform/config` has no test of its own: it is exercised only by the boot path.
 - The e2e pillar needs Docker and a running PostgreSQL, so it is the slow one and cannot
   run in `make test`. Acceptance proves behaviour only against an in-memory repository, so
   a defect that lives in the SQL is invisible there: it shows up in e2e, or not at all.
@@ -1447,6 +1451,16 @@ plus a `go list` grep that fails on a forbidden edge, a make target and not a te
 the reserved-code list can no longer drift from `internal/app/routes.go`, because the
 derivation reads `engine.Routes()` after that file registered the routes. The other costs
 stand as written.
+
+**Revision (L44).** The config cost above is closed, not rewritten in the body: what it
+recorded is now carried by one colocated test, `internal/platform/config/config_test.go`, a
+table over the whole variable table of §6, driven by an explicit lookup so the process
+environment is never read. The exception the black-box decision made grows from "domain
+types and value objects" to "domain types, value objects, and the configuration parser",
+for the reason §7 now gives: a parser that silently mis-parses is the one defect no pillar
+can catch, because e2e hands the server process its environment and never reads a value
+back and acceptance opens no environment at all, so the failure surfaces as a boot error in
+an environment nobody tested. The remaining costs above stand as written.
 
 **ADR-13 — Three explicit layers inside a bounded context.** *(accepted)*
 The user chose explicit `domain/`, `data/` and `api/` directories inside every bounded
