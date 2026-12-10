@@ -274,6 +274,14 @@ documentation are written in English.
 Commits follow work units of about 400 authored lines on a `feat/tynlo-mvp` branch, tests
 and docs alongside the behaviour. No task is checked off before its commands were observed.
 
+**Lesson: a pillar is built where its first route answers, not last.** T16 built the whole
+`tests/e2e/` pillar at once, after every vertical existed, so black-box feedback on the
+routes arrived only at the end of the sequence and the harness had to work around a config
+defect generously instead of failing on it. The harness and its `/livez` case belong with
+the task that first makes a route answer (T15), and each vertical's contract cases belong
+with that vertical (T13, T14), so the pillar grows as the routes do and a future project
+never waits for the last task to see whether the contract holds end to end.
+
 ## Implementation mechanics
 
 Pinned once, before T3, so a writer reads an answer instead of inventing one.
@@ -1189,3 +1197,22 @@ environment nobody tested, an image built from a chart the repository never sees
 colocated exception list grows from "domain types and value objects" to three: the domain
 types, the value objects and the configuration parser. The reversal is recorded in §7, in
 ADR-12's revision paragraph and in S11.
+
+**L45 — release 0.1.0 and the sweep it forced (decision).** The release pass found a real
+defect and a set of stale statements, so it fixes them rather than shipping around them. The
+serving binary required `TYNLO_MIGRATE_DATABASE_URL` at boot, because `config.Load` read
+both connection strings — the opposite of ADR-20, which says the serving process must never
+receive the owner credential. The e2e harness had worked around it by handing the spawned
+process an unroutable placeholder; `Load` no longer reads or requires the variable, which
+belongs to `MigrateDatabaseURL` alone, the `Config` field that existed only to carry it is
+gone, the harness's placeholder is deleted, and `config_test.go` pins that `Load` succeeds
+without the variable and never looks it up. `README.md` is written for the reader who
+clones the repository rather than for the writer who built it, and `CHANGELOG.md` gains
+`[0.1.0] - 2026-12-10` above an empty `[Unreleased]`. Three corrections in `docs/design.md`:
+rule 9 of §2 states the composition root's real shape — `New(ctx, cfg, opts) (*App, error)`
+with `Engine()`, `Server()` and `Shutdown()` — instead of an earlier
+`(*gin.Engine, shutdown, error)` signature (ADR-18's statement of it is corrected with it);
+§7's "two pillars plus exceptions" framing is replaced by the truth that the two black-box
+pillars cover behaviour end to end and every package that holds logic keeps a colocated
+test, with the domain still getting one file per type and the cost list untouched; and the
+task table carries the sequencing lesson above so no future project repeats it.

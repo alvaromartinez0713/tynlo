@@ -9,20 +9,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The module skeleton: `go.mod` declares `github.com/alvaromartinez0713/tynlo` with
-  `go 1.26.0`, `toolchain go1.26.2` and `github.com/kisielk/errcheck` as a tool
-  dependency, so `make check` runs `go tool errcheck` with no separate install step.
-- `.gitignore` and the committed `.env.example` carrying both database credentials and
-  every other environment variable with its local default.
-- The `Makefile` with the twenty targets: build, run, test, test-integration, vet, fmt,
-  tidy, clean, check, db-up, db-down, db-shell, db-shell-app, db-check, db-reset-test,
-  migrate, migrate-down, migrate-status, migrate-validate and migrate-force.
-- `docker-compose.yml` running only `postgres:18`, with a named volume, a `pg_isready`
-  healthcheck and `db/initdb` mounted read-only, plus `db/initdb/01_roles.sql`: the
-  `tynlo_owner` and `tynlo_app` roles, the `tynlo` and `tynlo_test` databases they use,
-  and the grants that let the serving role read and write without being able to change the
-  schema.
-- The package skeleton of the planned tree: a `doc.go` stating the purpose and the
-  constraint of every package of `docs/design.md` §2, the declarations of the composition
-  root and of the `links/api` handler adapter, and the `cmd/api` and `cmd/migrate`
-  stubs. No business logic, no config parsing, no logging, no server and no SQL yet.
+### Changed
+
+### Fixed
+
+## [0.1.0] - 2026-12-10
+
+The MVP: two routes, a contract both of them share, and the plumbing a service needs to be
+deployed without surprises.
+
+### Added
+
+- `POST /api/v1/links` — validates a destination URL, mints a seven-character base62 code
+  and stores the link, answering `201 Created` with `Location` and the created resource
+  under `data`. Accepts an optional `expires_in_seconds` duration, which the database turns
+  into an absolute `expires_at`.
+- `GET /:code` — answers `302 Found` with `Location` set to the destination for a link that
+  exists, is active and has not expired, and the same `404` for every code that is not
+  resolvable, so the endpoint cannot be used to enumerate issued codes.
+- Health routes `GET /livez`, `GET /readyz` and `GET /healthz`, each answering a different
+  question: the process is alive, the instance should receive traffic, the database is
+  reachable.
+- One error contract for the whole service: RFC 9457 problem details
+  (`application/problem+json`) with the `code`, `reason` and `errors` extension members, and
+  one `data` envelope for every non-empty success body. Gin's plain-text defaults are
+  replaced, including `404` for an unknown path and `405` for a known path with the wrong
+  method.
+- Structured JSON logs with three record kinds (`access`, `event`, `error`), a validated log
+  level, and `X-Request-ID` correlation on every request: the id is generated or strictly
+  validated, echoed in the response header and attached to every record of that request, so
+  one id reconstructs a request's story. Request execution follows a graceful drain on
+  `SIGINT`/`SIGTERM`.
+- A migration tool and its own binary, `cmd/migrate`: `up`, `down`, `status`, `validate`,
+  `force` and `version`, paired `.sql` files discovered by name, an advisory lock around a
+  run, one transaction per file, a recorded checksum per applied file, `dirty` for a file
+  that declares `-- tynlo:no-transaction`, and a `down` that prints its plan and requires
+  `--yes` in every environment.
+- Two database roles, created by `db/initdb/01_roles.sql` on the container's first start:
+  `tynlo_owner` owns the schema and is used only by `cmd/migrate`, and `tynlo_app` serves
+  with `SELECT`, `INSERT` and `UPDATE` on `links` — no `DELETE`, no `TRUNCATE`, no DDL.
+  `make db-check` asserts the boundary instead of trusting it.
+- Two black-box test pillars: `tests/acceptance/` proves the business stories in process
+  against the composed application with an in-memory repository and needs no database, and
+  `tests/e2e/` proves every HTTP contract against the real binary and a real PostgreSQL.
+  `make test-integration` refuses to pass when its database variable is unset rather than
+  letting the e2e pillar skip.
+- The local development surface: `docker-compose.yml` with PostgreSQL 18, the committed
+  `example.env`, the twenty `make` targets, and the configuration loader that reads each
+  binary only the connection string it may know and reports every problem at once before
+  anything binds a port.
+- `README.md` with the walkthrough a new checkout needs, and the design record in
+  `docs/design.md` and `docs/system-design.md` with the rendered diagrams.
