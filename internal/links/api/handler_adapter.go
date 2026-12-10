@@ -8,18 +8,27 @@ import "github.com/gin-gonic/gin"
 // never writes a problem document and never chooses a status for a failure.
 type Handler func(c *gin.Context) error
 
-// Problems owns the catalog that maps a sentinel error to a status, a code and
-// a title, and renders every failed request of this context exactly once.
-type Problems struct{}
-
 // Wrap turns a Handler into what gin registers.
 //
-// If the handler returns an error, Wrap writes the problem document and the one
-// error record of that request; when the response has already started it logs
-// the cause and aborts instead of writing over it.
+// If the handler returns an error, Wrap passes it to Problems.Render, which
+// writes the document and the one error record of that request. When the
+// response has already started it logs the cause and aborts instead: a problem
+// document written over a started response would corrupt the body, which is a
+// defect by construction and not a client error (docs/design.md §5).
 func (p *Problems) Wrap(h Handler) gin.HandlerFunc {
-	_ = p
-	_ = h
+	return func(c *gin.Context) {
+		err := h(c)
+		if err == nil {
+			return
+		}
 
-	panic("not implemented yet")
+		if c.Writer.Written() {
+			p.recordStartedResponse(c, err)
+			c.Abort()
+
+			return
+		}
+
+		p.Render(c, err)
+	}
 }

@@ -4,7 +4,7 @@
 // its Input and turns the Output into the transport's response. Its handlers
 // are written as api.Handler, so a failure is returned as an error and the
 // adapter — never the handler — renders the problem document and chooses the
-// status. It imports links/api/dto, links/domain/usecase, links/domain/
-// valueobject and shared/problem, holds no business rule and no SQL, and is
-// never imported by domain or data.
+// status. It imports links/api/dto, links/domain, links/domain/usecase,
+// links/domain/valueobject, platform/logging and shared/problem, holds no
+// business rule and no SQL, and is never imported by domain or data.
 package api

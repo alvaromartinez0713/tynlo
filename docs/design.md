@@ -269,10 +269,10 @@ Allowed import direction:
 ```
 cmd/api                  → internal/app, platform/config
 cmd/migrate              → internal/migrations, platform/config
-internal/app             → platform/*, links/{api,data,domain/...}, shared/*
+internal/app             → platform/*, links/{api,data,domain/...}, shared/*, gin
 internal/migrations      → pgx, stdlib
 tests/acceptance         → internal/app, links/domain
-links/api                → links/api/dto, links/domain/usecase, links/domain/valueobject, shared/problem
+links/api                → links/api/dto, links/domain, links/domain/usecase, links/domain/valueobject, platform/logging, shared/problem
 links/api/dto            → stdlib only
 links/data               → links/domain, links/domain/valueobject, pgx
 links/domain             → links/domain/valueobject, stdlib
@@ -293,12 +293,14 @@ the boundary declared there and carries the aggregate's types. `tests/e2e/` impo
 from `internal/`: it speaks HTTP to the running process and SQL to the database.
 
 Third-party imports live where the infrastructure is, and nowhere else:
-`github.com/gin-gonic/gin` in `platform/server` and in `links/api`, whose `Handler` is
-declared over the framework's context (§5); `github.com/jackc/pgx/v5` in
-`platform/postgres`, `internal/migrations` and `links/data`, and `github.com/google/uuid` in
-`platform/server/request_id.go`, the only place a UUID is generated (§6). `shared/*` stays
-standard-library only, like `domain` and `domain/valueobject`, which is what rule 1
-protects. A new dependency joins this list in the same change that adds it.
+`github.com/gin-gonic/gin` in `platform/server`, in `links/api`, whose `Handler` is
+declared over the framework's context (§5), and in `internal/app`, whose `routes.go`
+registers `gin.HandlerFunc` values and reads them back out of the engine (§6);
+`github.com/jackc/pgx/v5` in `platform/postgres`, `internal/migrations` and `links/data`,
+and `github.com/google/uuid` in `platform/server/request_id.go`, the only place a UUID is
+generated (§6). `shared/*` stays standard-library only, like `domain` and
+`domain/valueobject`, which is what rule 1 protects. A new dependency joins this list in
+the same change that adds it.
 
 ---
 
