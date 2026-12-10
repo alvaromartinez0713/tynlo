@@ -1,3 +1,12 @@
+// Package e2e proves the HTTP contracts of the links API end to end.
+//
+// It drives the real binary against a real PostgreSQL started by Docker
+// Compose, so it needs TYNLO_TEST_DATABASE_URL and skips, naming that variable,
+// when it is unset. Every row it asserts on was created by the API under test:
+// the process is started as the serving role on the database that variable names,
+// with the credential of TYNLO_DATABASE_URL, while the harness keeps the owner
+// connection for its own per-test TRUNCATE and for tests/e2e/fixtures_test.go,
+// which stores the one expired link the API cannot create.
 package e2e
 
 import (
@@ -35,20 +44,12 @@ const (
 
 // The optional variables the harness fixes for the spawned process.
 const (
-	// envMigrateDatabaseURL is validated by the boot path — config.Load checks
-	// both connection strings in one pass — although cmd/api never reads it and
-	// the pool is opened from TYNLO_DATABASE_URL alone. The harness supplies a
-	// placeholder that points nowhere instead of the owner credential: the
-	// serving process must not be handed one, and a value that could not connect
-	// is the proof it is never used (docs/design.md §6, ADR-20).
-	envMigrateDatabaseURL = "TYNLO_MIGRATE_DATABASE_URL"
-	placeholderMigrateURL = "postgres://unused@127.0.0.1:1/unused"
-
 	// envBaseURL, envHTTPAddr and envDrainPeriod are the rest of the
 	// configuration: the base the short links are composed from is the address
 	// this run reserved, so a Location a test follows lands back on the process
 	// under test, and the drain period is nothing because a test run has no load
-	// balancer to wait for.
+	// balancer to wait for. The owner credential is not here at all: the serving
+	// process never receives it (docs/design.md §6, ADR-20).
 	envBaseURL     = "TYNLO_BASE_URL"
 	envHTTPAddr    = "TYNLO_HTTP_ADDR"
 	envDrainPeriod = "TYNLO_DRAIN_PERIOD"
@@ -244,7 +245,6 @@ func startService(dir, applicationURL string) (*service, error) {
 	svc.cmd.Stderr = logFile
 	svc.cmd.Env = []string{
 		envAppDatabaseURL + "=" + applicationURL,
-		envMigrateDatabaseURL + "=" + placeholderMigrateURL,
 		envBaseURL + "=" + svc.baseURL,
 		envHTTPAddr + "=" + addr,
 		envDrainPeriod + "=" + drainPeriod,

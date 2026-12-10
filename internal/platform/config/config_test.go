@@ -30,9 +30,13 @@ const (
 	testBaseURL            = "http://localhost:8080"
 )
 
-// TestLoad pins the whole table of docs/design.md §6: the defaults of the four
-// optional variables, the three required ones, the whole list of invalid
-// values, and the message the boot path prints.
+// TestLoad pins the whole table of docs/design.md §6 that the serving binary
+// reads: the defaults of the four optional variables, the two required ones,
+// the whole list of invalid values, and the message the boot path prints.
+//
+// TYNLO_MIGRATE_DATABASE_URL is deliberately absent from every case here. It is
+// the owner credential, and Load runs on the serving binary's boot path, which
+// must never receive it (docs/design.md §6, ADR-20).
 func TestLoad(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -44,58 +48,64 @@ func TestLoad(t *testing.T) {
 		{
 			name: "minimal valid environment applies every default",
 			want: &Config{
-				DatabaseURL:        testDatabaseURL,
-				MigrateDatabaseURL: testMigrateDatabaseURL,
-				BaseURL:            mustParseURL(t, testBaseURL),
-				HTTPAddr:           ":8080",
-				LogLevel:           slog.LevelInfo,
-				PoolMaxConns:       10,
-				DrainPeriod:        15 * time.Second,
+				DatabaseURL:  testDatabaseURL,
+				BaseURL:      mustParseURL(t, testBaseURL),
+				HTTPAddr:     ":8080",
+				LogLevel:     slog.LevelInfo,
+				PoolMaxConns: 10,
+				DrainPeriod:  15 * time.Second,
 			},
 		},
 		{
 			name: "every optional variable is honoured when set",
 			env: map[string]string{
-				"TYNLO_HTTP_ADDR":            "127.0.0.1:9090",
-				"TYNLO_LOG_LEVEL":            "debug",
-				"TYNLO_POOL_MAX_CONNS":       "25",
-				"TYNLO_DRAIN_PERIOD":         "45s",
-				"TYNLO_BASE_URL":             "https://tynlo.link",
-				"TYNLO_DATABASE_URL":         "postgres://tynlo_app:secret@db:5432/tynlo",
-				"TYNLO_MIGRATE_DATABASE_URL": "postgres://tynlo_owner:secret@db:5432/tynlo",
+				"TYNLO_HTTP_ADDR":      "127.0.0.1:9090",
+				"TYNLO_LOG_LEVEL":      "debug",
+				"TYNLO_POOL_MAX_CONNS": "25",
+				"TYNLO_DRAIN_PERIOD":   "45s",
+				"TYNLO_BASE_URL":       "https://tynlo.link",
+				"TYNLO_DATABASE_URL":   "postgres://tynlo_app:secret@db:5432/tynlo",
 			},
 			want: &Config{
-				DatabaseURL:        "postgres://tynlo_app:secret@db:5432/tynlo",
-				MigrateDatabaseURL: "postgres://tynlo_owner:secret@db:5432/tynlo",
-				BaseURL:            mustParseURL(t, "https://tynlo.link"),
-				HTTPAddr:           "127.0.0.1:9090",
-				LogLevel:           slog.LevelDebug,
-				PoolMaxConns:       25,
-				DrainPeriod:        45 * time.Second,
+				DatabaseURL:  "postgres://tynlo_app:secret@db:5432/tynlo",
+				BaseURL:      mustParseURL(t, "https://tynlo.link"),
+				HTTPAddr:     "127.0.0.1:9090",
+				LogLevel:     slog.LevelDebug,
+				PoolMaxConns: 25,
+				DrainPeriod:  45 * time.Second,
 			},
 		},
 		{
 			name: "postgresql scheme is accepted",
 			env:  map[string]string{"TYNLO_DATABASE_URL": "postgresql://tynlo_app@localhost:5432/tynlo"},
 			want: &Config{
-				DatabaseURL:        "postgresql://tynlo_app@localhost:5432/tynlo",
-				MigrateDatabaseURL: testMigrateDatabaseURL,
-				BaseURL:            mustParseURL(t, testBaseURL),
-				HTTPAddr:           ":8080",
-				LogLevel:           slog.LevelInfo,
-				PoolMaxConns:       10,
-				DrainPeriod:        15 * time.Second,
+				DatabaseURL:  "postgresql://tynlo_app@localhost:5432/tynlo",
+				BaseURL:      mustParseURL(t, testBaseURL),
+				HTTPAddr:     ":8080",
+				LogLevel:     slog.LevelInfo,
+				PoolMaxConns: 10,
+				DrainPeriod:  15 * time.Second,
+			},
+		},
+		{
+			// The owner credential is not part of the serving configuration: a
+			// value that no reader would accept is ignored, not rejected, because
+			// Load never looks it up at all.
+			name: "a foreign owner credential is not read and not refused",
+			env:  map[string]string{"TYNLO_MIGRATE_DATABASE_URL": "mysql://tynlo_owner@localhost:3306/tynlo"},
+			want: &Config{
+				DatabaseURL:  testDatabaseURL,
+				BaseURL:      mustParseURL(t, testBaseURL),
+				HTTPAddr:     ":8080",
+				LogLevel:     slog.LevelInfo,
+				PoolMaxConns: 10,
+				DrainPeriod:  15 * time.Second,
 			},
 		},
 		{
 			name:    "TYNLO_DATABASE_URL missing",
 			missing: []string{"TYNLO_DATABASE_URL"},
 			wantErr: "TYNLO_DATABASE_URL is required and was not set",
-		},
-		{
-			name:    "TYNLO_MIGRATE_DATABASE_URL missing",
-			missing: []string{"TYNLO_MIGRATE_DATABASE_URL"},
-			wantErr: "TYNLO_MIGRATE_DATABASE_URL is required and was not set",
 		},
 		{
 			name:    "TYNLO_BASE_URL missing",
@@ -108,11 +118,6 @@ func TestLoad(t *testing.T) {
 			wantErr: "TYNLO_DATABASE_URL is required and was not set",
 		},
 		{
-			name:    "TYNLO_MIGRATE_DATABASE_URL present but empty",
-			env:     map[string]string{"TYNLO_MIGRATE_DATABASE_URL": ""},
-			wantErr: "TYNLO_MIGRATE_DATABASE_URL is required and was not set",
-		},
-		{
 			name:    "TYNLO_BASE_URL present but empty",
 			env:     map[string]string{"TYNLO_BASE_URL": ""},
 			wantErr: "TYNLO_BASE_URL is required and was not set",
@@ -121,11 +126,6 @@ func TestLoad(t *testing.T) {
 			name:    "TYNLO_DATABASE_URL with a foreign scheme",
 			env:     map[string]string{"TYNLO_DATABASE_URL": "mysql://tynlo_app@localhost:3306/tynlo"},
 			wantErr: `TYNLO_DATABASE_URL must use the postgres or postgresql scheme, got "mysql"`,
-		},
-		{
-			name:    "TYNLO_MIGRATE_DATABASE_URL with a foreign scheme",
-			env:     map[string]string{"TYNLO_MIGRATE_DATABASE_URL": "mysql://tynlo_owner@localhost:3306/tynlo"},
-			wantErr: `TYNLO_MIGRATE_DATABASE_URL must use the postgres or postgresql scheme, got "mysql"`,
 		},
 		{
 			name:    "TYNLO_BASE_URL not absolute",
@@ -213,6 +213,32 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+// TestLoadNeverAsksForTheOwnerCredential pins the defect this package shipped
+// with: Load required TYNLO_MIGRATE_DATABASE_URL, so the serving binary refused
+// to boot without the owner credential — the opposite of ADR-20, which says the
+// serving process must never receive it. The variable belongs to
+// MigrateDatabaseURL alone, which is cmd/migrate's reader.
+func TestLoadNeverAsksForTheOwnerCredential(t *testing.T) {
+	env := minimalEnv()
+
+	var asked []string
+	lookup := func(key string) (string, bool) {
+		asked = append(asked, key)
+		value, ok := env[key]
+		return value, ok
+	}
+
+	if _, err := Load(lookup); err != nil {
+		t.Fatalf("Load() error = %q, want no error from an environment without the owner credential", err)
+	}
+
+	for _, key := range asked {
+		if key == "TYNLO_MIGRATE_DATABASE_URL" {
+			t.Fatalf("Load() read TYNLO_MIGRATE_DATABASE_URL: the serving binary must never receive the owner credential (docs/design.md §6, ADR-20)")
+		}
+	}
+}
+
 // TestConnectionReadersReadOnlyTheirOwnVariable pins the split that keeps the
 // two credentials apart: cmd/api asks for TYNLO_DATABASE_URL and never learns
 // the owner credential exists, cmd/migrate asks for
@@ -231,6 +257,7 @@ func TestConnectionReadersReadOnlyTheirOwnVariable(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			env := minimalEnv()
+			env[tt.variable] = tt.value
 			var asked []string
 			lookup := func(key string) (string, bool) {
 				asked = append(asked, key)
@@ -278,9 +305,8 @@ func TestConnectionReadersReadOnlyTheirOwnVariable(t *testing.T) {
 // variables and nothing else, so every optional one falls back to its default.
 func minimalEnv() map[string]string {
 	return map[string]string{
-		"TYNLO_DATABASE_URL":         testDatabaseURL,
-		"TYNLO_MIGRATE_DATABASE_URL": testMigrateDatabaseURL,
-		"TYNLO_BASE_URL":             testBaseURL,
+		"TYNLO_DATABASE_URL": testDatabaseURL,
+		"TYNLO_BASE_URL":     testBaseURL,
 	}
 }
 
@@ -298,9 +324,6 @@ func assertConfig(t *testing.T, got, want Config) {
 
 	if got.DatabaseURL != want.DatabaseURL {
 		t.Errorf("DatabaseURL = %q, want %q", got.DatabaseURL, want.DatabaseURL)
-	}
-	if got.MigrateDatabaseURL != want.MigrateDatabaseURL {
-		t.Errorf("MigrateDatabaseURL = %q, want %q", got.MigrateDatabaseURL, want.MigrateDatabaseURL)
 	}
 	switch {
 	case got.BaseURL == nil && want.BaseURL == nil:

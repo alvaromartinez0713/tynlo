@@ -124,16 +124,17 @@ sources. The rules that make it Clean Architecture rather than a folder conventi
    it.
 9. **One composition root per binary, and a test composes that root instead of a copy of
    it.** That root is `internal/app`, and nothing else constructs dependencies. It exports
-   `New(ctx, cfg, opts) (*gin.Engine, shutdown func(context.Context) error, error)`, whose
-   engine arrives with every route of `internal/app/routes.go` already registered, because
-   that file is the only place a route is registered. `cmd/api` calls it with zero options
-   and receives the production adapters, so `domain`, `data` and
-   `api` appear in `cmd/api` only through that call. `tests/acceptance/` calls the same
-   `New` with the in-memory repository set in place of the adapter, so the pillar tests the
-   tree production runs with one collaborator replaced. A second serving entry point adds
-   `cmd/<name>` later and calls the same constructor, never wiring logic inside `domain`,
-   `data` or a transport; `cmd/migrate` serves nothing, so it composes `internal/migrations`
-   and `platform/config`, and never the application's tree (ADR-19).
+   `New(ctx, cfg, opts) (*App, error)`: the returned `App` arrives with every route of
+   `internal/app/routes.go` already registered, because that file is the only place a route
+   is registered, and it hands the rest of the tree over through `Engine()`, `Server()` and
+   `Shutdown()`. `cmd/api` calls it with zero options and receives the production adapters,
+   so `domain`, `data` and `api` appear in `cmd/api` only through that call.
+   `tests/acceptance/` calls the same `New` with the in-memory repository set in place of
+   the adapter, so the pillar tests the tree production runs with one collaborator replaced.
+   A second serving entry point adds `cmd/<name>` later and calls the same constructor, never
+   wiring logic inside `domain`, `data` or a transport; `cmd/migrate` serves nothing, so it
+   composes `internal/migrations` and `platform/config`, and never the application's tree
+   (ADR-19).
 
 Rules 1 and 5 are not enforced by a test. `make check` covers the edges rule 1 states,
 and the two rule 7 forbids: it reads the module's import graph with `go list` and fails
@@ -1143,19 +1144,27 @@ than read.
 
 ## 7. Testing strategy
 
-Two pillars, plus two exceptions. `tests/` holds exactly two directories and neither
-mirrors the source tree: a test file is named after the behaviour it pins
-(`shorten_test.go`, `redirect_test.go`), never after the file it happens to exercise. The
-first exception is the domain: `Link`, `ShortCode` and `DestinationURL` each get one test
-file colocated with the type — `Link` in `internal/links/domain/`, the two value objects in
-`internal/links/domain/valueobject/` — because an invariant HTTP cannot express — a
-`ShortCode` cannot be built invalid from outside its package — needs
-package-level access. The second is `internal/platform/config`, with one colocated
-table-driven `config_test.go`, because a config parser that silently mis-parses is the one
-defect no pillar can catch: e2e hands the server process its environment and never reads a
-default back, acceptance opens no environment at all, so a wrong default, a required
-variable the service boots without, or a malformed base URL surfaces as a boot error in an
-environment nobody tested. Nothing else is colocated.
+Two black-box pillars, and a colocated test in every package that holds logic. `tests/`
+holds exactly two directories and neither mirrors the source tree: a test file is named
+after the behaviour it pins (`shorten_test.go`, `redirect_test.go`), never after the file it
+happens to exercise. They cover behaviour end to end and assert nothing about the shape of
+the code: no test exists whose purpose is to inspect a package.
+
+Everything HTTP cannot express is proven where it lives, beside the code: the domain still
+gets one test file per type — `Link` in `internal/links/domain/`, `ShortCode` and
+`DestinationURL` in `internal/links/domain/valueobject/` — because a `ShortCode` cannot be
+built invalid from outside its package and only a test in that package can prove it is
+refused. Every package that holds logic keeps the same arrangement: `internal/platform/config`
+with one table-driven `config_test.go`, because a parser that silently mis-parses is the one
+defect no pillar can catch (e2e hands the server process its environment and never reads a
+default back, and acceptance opens no environment at all, so a wrong default, a required
+variable the service boots without, or a malformed base URL would surface as a boot error in
+an environment nobody tested); `internal/shared/problem`, `internal/shared/idgen`,
+`internal/platform/logging`, `internal/platform/server`, `internal/platform/postgres`,
+`internal/links/api`, `internal/links/data`, `internal/links/domain/usecase`,
+`internal/app` and `internal/migrations` beside it. The list is not an exception list to
+keep in step with a rule; the rule is that a package with logic carries its own test, and a
+package with none — a `doc.go`, the wire types in `links/api/dto` — carries none.
 
 | Pillar | Location | Runs against | What it asserts |
 | --- | --- | --- | --- |
@@ -1636,11 +1645,11 @@ bound as an integer instead of an interval handed in as a parameter. The decisio
 itself — time comes from Postgres — is unchanged.
 
 **ADR-18 — The composition root is a package, not `main`.** *(accepted)*
-The tree is assembled in `internal/app`, which exports
-`New(ctx, cfg, opts) (*gin.Engine, shutdown func(context.Context) error, error)` and
-returns an engine with every route of `internal/app/routes.go` already registered. `cmd/api`
-calls it with zero options and gets the production adapters; `tests/acceptance/` calls it
-with the in-memory `LinkRepository` set. Nothing else constructs a dependency.
+The tree is assembled in `internal/app`, which exports `New(ctx, cfg, opts) (*App, error)`
+and returns an `App` with every route of `internal/app/routes.go` already registered and its
+`Engine()`, `Server()` and `Shutdown()` available. `cmd/api` calls it with zero options and
+gets the production adapters; `tests/acceptance/` calls it with the in-memory
+`LinkRepository` set. Nothing else constructs a dependency.
 
 The reason is mechanical: `cmd/api` is `package main`, and a `package main` cannot be
 imported. While the wiring lived there, the acceptance pillar had two ways to obtain a
