@@ -1880,7 +1880,7 @@ added a `CHECK` this decision does not allow.
    cookie?
 4. Product domain for short links: `tynlo.link` or the same host under `GET /:code`?
    **Decided: deferred to configuration, not decided in code.** `TYNLO_BASE_URL` carries the
-   domain per environment — `http://localhost:8080` in development and in `example.env`,
-   the file a new checkout copies to `.env`, named without the leading dot so tooling that
+   domain per environment — `http://localhost:8080` in development and in `env.example`,
+   the file a new checkout copies to `.env`, named with the prefix last so tooling that
    refuses to write dotenv paths can still maintain it, and the real domain chosen at
    deploy time — and every short URL, the `Location` of §4 included, is built from it.

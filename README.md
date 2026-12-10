@@ -34,7 +34,7 @@ Needs Docker, Go 1.26 and `psql` for the database targets.
 
 ```sh
 docker compose up -d      # PostgreSQL 18; creates the two roles and the two databases
-cp example.env .env       # the local values; .env is gitignored
+cp env.example .env       # the local values; .env is gitignored
 make migrate              # apply db/migrations as tynlo_owner
 make run                  # serve on :8080 as tynlo_app
 ```
